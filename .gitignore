@@ -15,6 +15,15 @@ env/
 # Allure report (生成产物, 不纳入版本控制)
 allure-report/
 allure-results/
+reports/
+
+# IDE 插件缓存
+.trae-html-share-packages/
+
+# 本地安装的大体积工具 (不纳入版本控制)
+tools/jdk-*/
+tools/jdk*.tar.gz
+tools/allure.zip
 
 # Pytest cache
 .pytest_cache/
