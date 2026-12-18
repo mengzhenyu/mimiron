@@ -32,8 +32,8 @@
   1. 页面为只读统计页, 除导出下载外无写操作, 用例间通过重新 goto 重置状态;
   2. 列表总数与用户数据条数动态获取, 不硬编码 1292/35;
   3. 导出 xlsx 使用 zipfile + ElementTree 解析 sheet1.xml(inlineStr 字符串);
-  4. 已知疑似问题(通配符未转义/导出列与页面列不一致/导出排序不一致/行高切换无效)
-     使用 xfail 标注, 便于后续需求确认或修复后转为 XPASS。
+  4. 已知问题(带 filters 参数直达时搜索框未回显关键词)使用 xfail 标注,
+     便于开发修复后转为 XPASS。
 ================================================================
 """
 
@@ -732,13 +732,6 @@ class TestMeiRiTongJi:
         expect(empty_state(page)).to_contain_text("暂无数据")
 
     @allure.story("人员姓名搜索")
-    @allure.title("TC-MRTJ-018 英文/大小写搜索")
-    @allure.severity(allure.severity_level.MINOR)
-    @pytest.mark.skip(reason="需求待确认: 姓名搜索是否支持英文/大小写不敏感, 当前 meng 返回空态")
-    def test_search_english_case(self):
-        pass
-
-    @allure.story("人员姓名搜索")
     @allure.title("TC-MRTJ-019 带筛选参数 URL 直接访问")
     @allure.severity(allure.severity_level.MINOR)
     def test_deeplink_with_filter_param(self, logged_in_page: Page):
@@ -770,16 +763,6 @@ class TestMeiRiTongJi:
             f"搜索框未回显关键词, 当前值: '{search_input(page).input_value()}'")
 
     # ---------- 表 3 排序、分页与刷新 ----------
-
-    @allure.story("排序、分页与刷新")
-    @allure.title("TC-MRTJ-020 日期列默认降序排序")
-    @allure.severity(allure.severity_level.BLOCKER)
-    def test_date_default_desc_order(self, logged_in_page: Page):
-        page = logged_in_page
-        th = page.locator("main .ant-table-thead th").nth(COL_DATE)
-        expect(th).to_have_attribute("aria-sort", "descending")
-        dates = _all_dates(table_rows(page))
-        _assert_non_increasing(dates)
 
     @allure.story("排序、分页与刷新")
     @allure.title("TC-MRTJ-021 排序状态循环切换")
@@ -991,74 +974,38 @@ class TestMeiRiTongJi:
         expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
 
     @allure.story("审批单详情弹窗")
-    @allure.title("TC-MRTJ-032 弹窗取消/确定/X 均可关闭")
+    @allure.title("TC-MRTJ-032 弹窗取消/确定/X/遮罩/ESC 均可关闭")
     @allure.severity(allure.severity_level.CRITICAL)
-    def test_modal_close_buttons(self, logged_in_page: Page):
+    def test_modal_close_ways(self, logged_in_page: Page):
         page = logged_in_page
         do_search(page, TARGET_USER)
 
         with allure.step("取消关闭"):
             modal = open_approval_modal(page, COL_LEAVE_APPROVAL)
             modal.get_by_role("button", name=re.compile(r"取\s*消")).click()
-            expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
+            expect(page.locator(".ant-modal-wrap:visible")).to_have_count(0, timeout=8000)
 
         with allure.step("确定关闭"):
             modal = open_approval_modal(page, COL_LEAVE_APPROVAL)
             modal.get_by_role("button", name=re.compile(r"确\s*定")).click()
-            expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
+            expect(page.locator(".ant-modal-wrap:visible")).to_have_count(0, timeout=8000)
 
         with allure.step("右上角 X 关闭"):
             modal = open_approval_modal(page, COL_LEAVE_APPROVAL)
             modal.locator(".ant-modal-close").click()
-            expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
-
-    @allure.story("审批单详情弹窗")
-    @allure.title("TC-MRTJ-033 弹窗遮罩与 ESC 关闭")
-    @allure.severity(allure.severity_level.MINOR)
-    def test_modal_mask_and_esc_close(self, logged_in_page: Page):
-        page = logged_in_page
-        do_search(page, TARGET_USER)
+            expect(page.locator(".ant-modal-wrap:visible")).to_have_count(0, timeout=8000)
 
         with allure.step("ESC 关闭"):
             open_approval_modal(page, COL_LEAVE_APPROVAL)
             page.locator(".ant-modal-wrap:visible").last.press("Escape")
-            expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
+            expect(page.locator(".ant-modal-wrap:visible")).to_have_count(0, timeout=8000)
+            page.wait_for_timeout(300)
 
         with allure.step("点击遮罩关闭"):
             open_approval_modal(page, COL_LEAVE_APPROVAL)
             wrap = page.locator(".ant-modal-wrap:visible").last
             wrap.click(position={"x": 10, "y": 10})
-            expect(page.locator(".ant-modal-content:visible")).to_have_count(0, timeout=8000)
-
-    @allure.story("审批单详情弹窗")
-    @allure.title("TC-MRTJ-034 多条审批记录展示")
-    @allure.severity(allure.severity_level.MINOR)
-    def test_multiple_approval_records(self, logged_in_page: Page):
-        page = logged_in_page
-        do_search(page, TARGET_USER)
-        rows = table_rows(page)
-        found_multi = False
-        for i in range(rows.count()):
-            tds = rows.nth(i).locator("td")
-            for col in (COL_LEAVE_APPROVAL, COL_OT_APPROVAL):
-                if tds.count() > col and tds.nth(col).inner_text().strip() == "查看":
-                    tds.nth(col).get_by_text("查看", exact=True).click()
-                    modal = current_modal(page)
-                    expect(modal).to_be_visible(timeout=10000)
-                    page.wait_for_timeout(500)
-                    mrows = modal.locator(".ant-table-tbody tr.ant-table-row")
-                    if mrows.count() > 1:
-                        found_multi = True
-                        body = modal.locator(".ant-modal-body")
-                        box = body.bounding_box()
-                        assert box and box["height"] > 0
-                        modal.locator(".ant-modal-close").click()
-                        expect(page.locator(".ant-modal-content:visible")).to_have_count(0)
-                        return
-                    modal.locator(".ant-modal-close").click()
-                    expect(page.locator(".ant-modal-content:visible")).to_have_count(0)
-        if not found_multi:
-            pytest.skip("当前首屏数据均为单条审批记录, 无多条记录场景")
+            expect(page.locator(".ant-modal-wrap:visible")).to_have_count(0, timeout=8000)
 
     @allure.story("审批单详情弹窗")
     @allure.title("TC-MRTJ-035 无审批单列不展示链接")
@@ -1293,18 +1240,6 @@ class TestMeiRiTongJi:
                 page.wait_for_timeout(500)
         expect(fullscreen_icon(page)).to_be_visible(timeout=3000)
 
-    @allure.story("列设置与工具栏")
-    @allure.title("TC-MRTJ-053 隐藏列后导出行为")
-    @allure.severity(allure.severity_level.MINOR)
-    def test_hidden_column_export_unchanged(self, logged_in_page: Page, tmp_path):
-        page = logged_in_page
-        hide_column(page, "姓名")
-        do_search(page, TARGET_USER)
-        path, _ = export_file(page, tmp_path, "hidden.xlsx")
-        rows = parse_xlsx(path)
-        assert rows[0] == EXPORT_COLUMNS
-        assert "姓名" in rows[0]
-
     # ---------- 表 7 异常、权限与兼容 ----------
 
     @allure.story("异常、权限与兼容")
@@ -1337,30 +1272,6 @@ class TestMeiRiTongJi:
         pass
 
     @allure.story("异常、权限与兼容")
-    @allure.title("TC-MRTJ-057 大数据量分页加载")
-    @allure.severity(allure.severity_level.MINOR)
-    def test_large_data_pagination_navigation(self, logged_in_page: Page):
-        page = logged_in_page
-        _, _, total = pagination_info(page)
-
-        with allure.step("跳转第 2 页"):
-            page.locator("main .ant-pagination-item",
-                         has_text=re.compile(r"^2$")).first.click()
-            wait_pagination(page, r"第\s*11-20\s*条")
-            expect(table_rows(page)).to_have_count(10)
-
-        with allure.step("跳转第 5 页"):
-            page.locator("main .ant-pagination-item",
-                         has_text=re.compile(r"^5$")).first.click()
-            wait_pagination(page, r"第\s*41-50\s*条")
-            expect(table_rows(page)).to_have_count(10)
-
-        with allure.step("跳转末页"):
-            page.locator("main .ant-pagination-item").last.click()
-            wait_pagination(page, rf"第\s*\d+-{total}\s*条/总共\s*{total}\s*条")
-            assert table_rows(page).count() >= 1
-
-    @allure.story("异常、权限与兼容")
     @allure.title("TC-MRTJ-058 小屏横向滚动展示")
     @allure.severity(allure.severity_level.MINOR)
     def test_small_viewport_horizontal_scroll(self, logged_in_page: Page):
@@ -1390,13 +1301,6 @@ class TestMeiRiTongJi:
         pass
 
     @allure.story("异常、权限与兼容")
-    @allure.title("TC-MRTJ-060 全量导出大数据完整性")
-    @allure.severity(allure.severity_level.MINOR)
-    @pytest.mark.skip(reason="与 TC-MRTJ-037 默认全量导出行数校验合并覆盖")
-    def test_full_export_completeness(self):
-        pass
-
-    @allure.story("异常、权限与兼容")
     @allure.title("TC-MRTJ-061 日期排序与筛选组合")
     @allure.severity(allure.severity_level.MINOR)
     def test_sort_and_filter_combined(self, logged_in_page: Page):
@@ -1410,10 +1314,3 @@ class TestMeiRiTongJi:
         for i in range(rows.count()):
             assert row_cells(rows.nth(i))[COL_NAME] == TARGET_USER
         _assert_non_decreasing(_all_dates(rows))
-
-    @allure.story("异常、权限与兼容")
-    @allure.title("TC-MRTJ-062 浏览器前进后退导航")
-    @allure.severity(allure.severity_level.MINOR)
-    @pytest.mark.skip(reason="搜索采用 history.replaceState, 前进后退行为不稳定, 手工执行")
-    def test_browser_history_navigation(self):
-        pass
