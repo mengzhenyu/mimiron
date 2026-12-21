@@ -9,7 +9,7 @@
 #
 # 用法:
 #   bash run_and_report.sh                              # 跑全部测试
-#   bash run_and_report.sh tests/test_banzushezhi.py    # 指定单个测试文件
+#   bash run_and_report.sh tests/ZhiBanGL/test_Team_Settings.py  # 指定单个测试文件
 #   bash run_and_report.sh tests/ZhiBanGL/              # 指定测试目录
 # 环境变量:
 #   HEADLESS=false/true     浏览器有/无头 (默认 false)
@@ -191,7 +191,7 @@ if [[ "$AUTO_OPEN" == "1" ]] && command -v open >/dev/null 2>&1; then
 
     URL=""
     if [[ -n "$LATEST_SNAPSHOT" && -d "$LATEST_SNAPSHOT" ]]; then
-        # 快照 URL: http://127.0.0.1:8765/reports/test_jiaqiyue-20261123-162722/index.html
+        # 快照 URL: http://127.0.0.1:8765/reports/test_Leave_Balances-20261123-162722/index.html
         REL="${LATEST_SNAPSHOT#$(pwd)/}"
         URL="http://127.0.0.1:${STATIC_PORT}/${REL}index.html"
         echo "→ 快照: $URL"

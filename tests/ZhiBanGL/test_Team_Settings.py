@@ -52,7 +52,7 @@ HEADLESS = os.getenv("HEADLESS", "true").lower() == "true"
 # 测试数据前缀, 便于创建后清理
 TEST_TEAM_PREFIX = "AT_班组_"
 
-# 保留班组前缀: 每次运行结束后保留一个, 供 test_kaoqin 优先使用 (空闲班组);
+# 保留班组前缀: 每次运行结束后保留一个, 供 test_Attendance_GS 优先使用 (空闲班组);
 # 下次运行时先删除上次保留的, 运行结束后再保留一个新的
 RETAINED_TEAM_PREFIX = "AT_班组_保留_"
 
@@ -375,7 +375,7 @@ def retained_team_lifecycle(logged_in_page: Page):
     保留班组生命周期 (会话级):
     - 运行前: 删除上次运行保留的 RETAINED_TEAM_PREFIX 前缀班组;
     - 运行后: 新建一个 RETAINED_TEAM_PREFIX 前缀班组并保留 (不删除),
-      作为 test_kaoqin 新建考勤组时可优先使用的空闲班组.
+      作为 test_Attendance_GS 新建考勤组时可优先使用的空闲班组.
     """
     delete_retained_teams(logged_in_page)
     yield

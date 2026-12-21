@@ -500,7 +500,7 @@ def submit_with_available_team(page, team_names: list = None):
             state["success"] = "statusCode" not in body
 
     names = list(team_names) if team_names else all_team_names(page)
-    # 优先使用 AT_ 前缀班组 (test_banzushezhi 每次运行会保留一个空闲班组),
+    # 优先使用 AT_ 前缀班组 (test_Team_Settings 每次运行会保留一个空闲班组),
     # 其余按原顺序; 上次成功的班组置顶, 减少逐个试错耗时
     names.sort(key=lambda n: 0 if n.startswith("AT_") else 1)
     if _KNOWN_FREE_TEAM["name"] in names:

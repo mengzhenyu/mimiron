@@ -12,7 +12,7 @@
 #   SERVE_PORT=0     起始端口, 会自动探测空闲 (默认 59885)
 #   KEEP_OLD=1/0     启动新 serve 时是否保留同前缀的旧 serve, 默认 0 (自动停旧)
 # 生成后目录:
-#   reports/test_jiaqiyue-20261123-160000/
+#   reports/test_Leave_Balances-20261123-160000/
 #     ├── index.html  data/  widgets/  ...
 #     └── _results/                 # 原始 JSON, serve 就是吃这个目录
 # 服务管理:

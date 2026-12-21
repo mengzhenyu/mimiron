@@ -18,7 +18,7 @@
 mimiron/
 ├── tests/                      # 测试用例
 │   ├── test_login.py           # 登录功能测试 (4 个用例)
-│   ├── test_gongzuotai.py      # 工作台菜单页面测试 (30 个用例)
+│   ├── test_Workbench.py      # 工作台菜单页面测试 (30 个用例)
 │   └── test_example.py         # 示例用例 (HTTP 接口测试)
 ├── conftest.py                 # pytest 全局配置 + 失败用例自动截图
 ├── requirements.txt            # Python 依赖
@@ -69,7 +69,7 @@ HEADLESS=false
 bash run_and_report.sh
 ```
 
-该脚本会自动运行 `test_gongzuotai.py` 并在 `http://127.0.0.1:59882` 启动 Allure 报告。
+该脚本会自动运行 `test_Workbench.py` 并在 `http://127.0.0.1:59882` 启动 Allure 报告。
 
 ### 常用命令
 
@@ -78,19 +78,19 @@ bash run_and_report.sh
 venv/bin/python -m pytest tests/ --alluredir=./allure-results --clean-alluredir
 
 # 仅运行工作台测试 (30 个用例)
-venv/bin/python -m pytest tests/test_gongzuotai.py -v --alluredir=./allure-results --clean-alluredir
+venv/bin/python -m pytest tests/test_Workbench.py -v --alluredir=./allure-results --clean-alluredir
 
 # 运行单个用例
-venv/bin/python -m pytest tests/test_gongzuotai.py::TestGongZuoTai::test_tab_switch_between_three_tabs -v --alluredir=./allure-results
+venv/bin/python -m pytest tests/test_Workbench.py::TestGongZuoTai::test_tab_switch_between_three_tabs -v --alluredir=./allure-results
 
 # 按关键词筛选运行
-venv/bin/python -m pytest tests/test_gongzuotai.py -v -k "search" --alluredir=./allure-results
+venv/bin/python -m pytest tests/test_Workbench.py -v -k "search" --alluredir=./allure-results
 
 # 仅运行上次失败的用例
-venv/bin/python -m pytest tests/test_gongzuotai.py -v --lf --alluredir=./allure-results
+venv/bin/python -m pytest tests/test_Workbench.py -v --lf --alluredir=./allure-results
 
 # 运行并打印详细日志
-venv/bin/python -m pytest tests/test_gongzuotai.py -v -s --alluredir=./allure-results
+venv/bin/python -m pytest tests/test_Workbench.py -v -s --alluredir=./allure-results
 ```
 
 > 无需先激活虚拟环境，所有命令统一使用 `venv/bin/python -m pytest` 形式直接运行。
@@ -121,7 +121,7 @@ open allure-report/index.html
 | 空用户名提交 | 验证空用户名表单校验提示 |
 | 空密码提交 | 验证空密码表单校验提示 |
 
-### 工作台菜单 (`test_gongzuotai.py` - 30 个用例)
+### 工作台菜单 (`test_Workbench.py` - 30 个用例)
 
 覆盖工作台 3 个 Tab（工作台 / 待办中心 / 测点视图）的以下维度：
 
