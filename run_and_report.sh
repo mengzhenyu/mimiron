@@ -95,81 +95,89 @@ if [[ "$CLEANUP" == "1" && "$SNAPSHOT" == "1" && -f tools/cleanup_reports.sh ]];
     KEEP="$KEEP_COUNT" bash tools/cleanup_reports.sh 2>&1 || true
 fi
 
-# ===== 3. 起/保活 python http.server (固定端口, 托管整个 mimiron 目录) =====
-# 为什么不用 allure serve:
-#   - allure serve 冷启动 5~7s (java build temp 目录)
-#   - 每次换端口 = 浏览器多标签
-#   - python http.server 秒起, 静态 Allure 报告 (index.html + data/*.json) 直接能 fetch
-STATIC_SERVER_PID="/tmp/allure-static-${STATIC_PORT}.pid"
+# ===== 3. 起/保活静态 HTTP 服务 (launchctl 托管 + TCC 安全目录) =====
+# 为什么不用 allure serve / nohup:
+#   1) allure serve 冷启动慢且每次换端口 = 浏览器多标签;
+#   2) 由 Agent/CI 的 Shell 启动的后台进程, 会随命令结束被整体回收,
+#      即使 nohup/disown/双 fork 也逃不掉, 表现为"报告刚打开就 ERR_CONNECTION_REFUSED";
+#      改用 launchctl 提交给 launchd 托管, 进程不再隶属于当前 Shell, 可长期存活.
+#   3) launchd 进程默认没有"桌面/文稿"目录访问权限 (TCC), 直接托管项目目录会 404;
+#      因此把快照同步到 ~/Library/Caches/mimiron-reports 再托管.
+CACHE_ROOT="$HOME/Library/Caches/mimiron-reports"
+CACHE_MARKER=".mimiron-report-server"
+LAUNCHD_LABEL="mimiron-report-${STATIC_PORT}"
+
 ensure_static_server() {
-    local pid dir
-    dir="$(pwd)"
+    local code old_pid
+    mkdir -p "$CACHE_ROOT/reports"
+    printf 'mimiron report server %s\n' "$(date '+%F %T')" > "$CACHE_ROOT/$CACHE_MARKER"
 
-    # === 双重验证: PID 文件 + lsof 端口监听 ===
-    #   单靠 PID 文件不可靠 —— 脚本退出后 nohup 进程可能被杀, PID 文件仍留僵尸 PID
-    pid=""
-    if [[ -f "$STATIC_SERVER_PID" ]]; then
-        pid="$(cat "$STATIC_SERVER_PID" 2>/dev/null | tr -d '[:space:]')"
-    fi
-
-    local pid_alive=false
-    local port_alive=false
-
-    # 1) PID 是否还活着
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-        pid_alive=true
-    fi
-    # 2) 端口是否真的在监听（比 PID 更可信）
-    if lsof -iTCP:"${STATIC_PORT}" -sTCP:LISTEN -t 2>/dev/null | grep -q .; then
-        port_alive=true
-    fi
-
-    if $port_alive && $pid_alive; then
-        echo "[static_server] 已在运行 pid=$pid port=$STATIC_PORT (双重校验通过)"
+    # === 已有 launchd 服务优先复用 (用标记文件确认根目录正确) ===
+    if curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${STATIC_PORT}/${CACHE_MARKER}" 2>/dev/null | grep -qE "^(200|302)$"; then
+        echo "[static_server] 已在运行 port=$STATIC_PORT (launchd 托管), 复用"
         return 0
     fi
 
-    # 端口被其他进程占用但 PID 不匹配 —— 杀掉
-    if $port_alive; then
-        local old_pid
-        old_pid="$(lsof -iTCP:"${STATIC_PORT}" -sTCP:LISTEN -t 2>/dev/null | head -1)"
-        echo "[static_server] 端口 $STATIC_PORT 被旧进程 $old_pid 占用, 清理..."
-        kill "$old_pid" 2>/dev/null; sleep 1; kill -9 "$old_pid" 2>/dev/null
+    # === 清理旧 job / 僵尸监听 ===
+    launchctl remove "$LAUNCHD_LABEL" 2>/dev/null || true
+    old_pid="$(lsof -t -iTCP:"${STATIC_PORT}" -sTCP:LISTEN 2>/dev/null | head -1)"
+    if [[ -n "$old_pid" ]]; then
+        echo "[static_server] 清理旧进程 pid=$old_pid"
+        kill "$old_pid" 2>/dev/null; sleep 1; kill -9 "$old_pid" 2>/dev/null || true
     fi
 
-    # === 起新的 —— 三重保险彻底脱离 shell ===
-    #   问题: 纯 nohup 在脚本退出时仍被沙箱/终端清理
-    #   方案: nohup + </dev/null + disown + 子 shell 包裹, macOS/Linux 通用
-    rm -f "$STATIC_SERVER_PID"
-    (
-        nohup python3 -m http.server "$STATIC_PORT" --directory "$dir" \
-            </dev/null > "/tmp/allure-static-${STATIC_PORT}.log" 2>&1 &
-        disown
-        echo $! > "$STATIC_SERVER_PID"
-    )
+    # === 交给 launchd 托管 (服务进程由 launchd 拉起, 不随脚本退出而终止) ===
+    if command -v launchctl >/dev/null 2>&1; then
+        launchctl submit -l "$LAUNCHD_LABEL" -- /bin/sh -c \
+            "exec /usr/bin/python3 -m http.server ${STATIC_PORT} --bind 127.0.0.1 --directory '$CACHE_ROOT'" \
+            >/dev/null 2>&1 || true
+    fi
 
-    # 等就绪 (最多 15s)
-    for i in $(seq 1 15); do
-        if curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${STATIC_PORT}/" 2>/dev/null | grep -qE "^(200|302)$"; then
-            local new_pid
-            new_pid="$(cat "$STATIC_SERVER_PID" 2>/dev/null)"
-            # 再做一次端口校验确认进程真的监听了
-            if lsof -iTCP:"${STATIC_PORT}" -sTCP:LISTEN -t 2>/dev/null | grep -q .; then
-                echo "[static_server] ✅ 已启动 pid=$new_pid port=$STATIC_PORT (setsid + 端口双重校验)"
-                return 0
-            fi
+    # === 非 macOS / launchctl 不可用时, 退回双 fork 守护进程 ===
+    if ! lsof -iTCP:"${STATIC_PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
+        venv/bin/python tools/report_server.py --port "$STATIC_PORT" --dir "$CACHE_ROOT" \
+            --pid-file "/tmp/allure-static-${STATIC_PORT}.pid" \
+            --log "/tmp/allure-static-${STATIC_PORT}.log" || true
+    fi
+
+    for i in $(seq 1 20); do
+        code="$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${STATIC_PORT}/${CACHE_MARKER}" 2>/dev/null)"
+        if [[ "$code" =~ ^(200|302)$ ]]; then
+            echo "[static_server] ✅ 已就绪 port=$STATIC_PORT (launchd + HTTP 双重校验)"
+            return 0
         fi
         sleep 1
     done
-    echo "[static_server] ❌ 启动超时, 日志:" >&2
-    tail -10 "/tmp/allure-static-${STATIC_PORT}.log" >&2
+    echo "[static_server] ❌ 启动失败, 日志:" >&2
+    tail -10 "/tmp/allure-static-${STATIC_PORT}.log" >&2 || true
     return 1
+}
+
+sync_snapshot_to_cache() {
+    local dest name d
+    [[ -z "$LATEST_SNAPSHOT" || ! -d "$LATEST_SNAPSHOT" ]] && return 0
+    name="$(basename "${LATEST_SNAPSHOT%/}")"
+    dest="$CACHE_ROOT/reports/$name"
+    mkdir -p "$CACHE_ROOT/reports"
+    if [[ -d "$dest" ]]; then
+        rm -rf -- "$dest"
+    fi
+    # 注意: 源路径不能带结尾斜杠, 否则 cp -R 会把快照内容平铺到 reports/ 下
+    cp -R "${LATEST_SNAPSHOT%/}" "$CACHE_ROOT/reports/" || return 1
+    echo "[static_server] 快照已同步: reports/$name"
+    # 在线快照只保留最近 3 份, 防止 Caches 目录膨胀
+    ls -1dt "$CACHE_ROOT"/reports/*/ 2>/dev/null | tail -n +4 | while read -r d; do
+        case "$d" in
+            "$CACHE_ROOT"/reports/*) rm -rf -- "$d" ;;
+        esac
+    done
 }
 
 echo ""
 echo "========================================"
 echo "保活静态 HTTP 服务 (port $STATIC_PORT)..."
 echo "========================================"
+sync_snapshot_to_cache || true
 ensure_static_server || true
 
 # ===== 4. 常驻 allure serve (可选, 监听 allure-results) =====
@@ -191,9 +199,9 @@ if [[ "$AUTO_OPEN" == "1" ]] && command -v open >/dev/null 2>&1; then
 
     URL=""
     if [[ -n "$LATEST_SNAPSHOT" && -d "$LATEST_SNAPSHOT" ]]; then
-        # 快照 URL: http://127.0.0.1:8765/reports/test_Leave_Balances-20261123-162722/index.html
-        REL="${LATEST_SNAPSHOT#$(pwd)/}"
-        URL="http://127.0.0.1:${STATIC_PORT}/${REL}index.html"
+        # 快照已同步到 TCC 安全目录: http://127.0.0.1:8765/reports/test_XXX-时间戳/index.html
+        REL_NAME="$(basename "${LATEST_SNAPSHOT%/}")"
+        URL="http://127.0.0.1:${STATIC_PORT}/reports/${REL_NAME}/index.html"
         echo "→ 快照: $URL"
     elif [[ "$PERMANENT" == "1" ]]; then
         URL="http://127.0.0.1:59884/"
@@ -201,9 +209,23 @@ if [[ "$AUTO_OPEN" == "1" ]] && command -v open >/dev/null 2>&1; then
     fi
 
     if [[ -n "$URL" ]]; then
-        # 避免多标签: 如果已有同路径的 tab, macOS open 会复用
-        open "$URL"
-        echo "✅ 已触发 open (若浏览器已有相同标签, 会自动复用, 不会重复开)"
+        # 打开前先确认报告地址真实可访问, 避免用户看到 ERR_CONNECTION_REFUSED 页面
+        READY=0
+        for i in $(seq 1 10); do
+            if curl -s -o /dev/null -w "%{http_code}" "$URL" 2>/dev/null | grep -qE "^(200|302)$"; then
+                READY=1
+                break
+            fi
+            sleep 1
+        done
+        if [[ "$READY" == "1" ]]; then
+            # 避免多标签: 如果已有同路径的 tab, macOS open 会复用
+            open "$URL"
+            echo "✅ 已打开: $URL"
+        else
+            echo "❌ 报告地址暂不可访问: $URL" >&2
+            echo "   请检查静态服务: launchctl list | grep mimiron-report" >&2
+        fi
     fi
 fi
 
